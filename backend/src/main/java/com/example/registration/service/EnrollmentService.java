@@ -14,6 +14,7 @@ import com.example.registration.repository.EnrollmentRepository;
 import com.example.registration.repository.StudentRepository;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Optional;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -41,8 +42,15 @@ public class EnrollmentService {
             throw new BadRequestException("Course is not available for registration");
         }
 
+        String normalizedEmail = normalizeEmail(request.student().email());
+        String normalizedStudentNumber = normalizeStudentNumber(request.student().studentNumber());
+
         boolean duplicate = enrollmentRepository.existsByStudent_EmailIgnoreCaseAndCourse_IdAndStatusIn(
-                request.student().email(),
+                normalizedEmail,
+                course.getId(),
+                List.of(EnrollmentStatus.PENDING, EnrollmentStatus.APPROVED)
+        ) || enrollmentRepository.existsByStudent_StudentNumberIgnoreCaseAndCourse_IdAndStatusIn(
+                normalizedStudentNumber,
                 course.getId(),
                 List.of(EnrollmentStatus.PENDING, EnrollmentStatus.APPROVED)
         );
@@ -95,27 +103,44 @@ public class EnrollmentService {
     }
 
     private Student findOrCreateStudent(StudentRequest request) {
-        return studentRepository.findByEmailIgnoreCase(request.email())
-                .map(existing -> updateStudent(existing, request))
-                .orElseGet(() -> createStudent(request));
+        String normalizedEmail = normalizeEmail(request.email());
+        String normalizedStudentNumber = normalizeStudentNumber(request.studentNumber());
+
+        Optional<Student> existingByEmail = studentRepository.findByEmailIgnoreCase(normalizedEmail);
+        Optional<Student> existingByStudentNumber = studentRepository.findByStudentNumberIgnoreCase(normalizedStudentNumber);
+
+        if (existingByEmail.isPresent() && existingByStudentNumber.isPresent()
+                && !existingByEmail.get().getId().equals(existingByStudentNumber.get().getId())) {
+            throw new BadRequestException("Student email and student number belong to different records");
+        }
+
+        Student student = existingByEmail.or(() -> existingByStudentNumber).orElseGet(Student::new);
+        return saveOrUpdateStudent(student, request, normalizedEmail, normalizedStudentNumber);
     }
 
-    private Student createStudent(StudentRequest request) {
-        Student student = new Student();
-        student.setStudentNumber(request.studentNumber().trim());
+    private Student saveOrUpdateStudent(
+            Student student,
+            StudentRequest request,
+            String normalizedEmail,
+            String normalizedStudentNumber
+    ) {
+        student.setStudentNumber(normalizedStudentNumber);
         student.setFullName(request.fullName().trim());
-        student.setEmail(request.email().trim().toLowerCase());
+        student.setEmail(normalizedEmail);
         student.setMajor(request.major().trim());
         student.setYearLevel(request.yearLevel());
-        return studentRepository.save(student);
-    }
-
-    private Student updateStudent(Student student, StudentRequest request) {
-        student.setStudentNumber(request.studentNumber().trim());
-        student.setFullName(request.fullName().trim());
-        student.setMajor(request.major().trim());
-        student.setYearLevel(request.yearLevel());
+        if (student.getId() == null) {
+            return studentRepository.save(student);
+        }
         return student;
+    }
+
+    private String normalizeEmail(String email) {
+        return email.trim().toLowerCase();
+    }
+
+    private String normalizeStudentNumber(String studentNumber) {
+        return studentNumber.trim().toUpperCase();
     }
 
     private Enrollment findEnrollment(Long id) {

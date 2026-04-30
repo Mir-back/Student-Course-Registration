@@ -103,4 +103,49 @@ class StudentCourseRegistrationApplicationTests {
 				.andExpect(jsonPath("$.status").value("APPROVED"));
 	}
 
+	@Test
+	void existingStudentNumberCanRegisterAnotherCourseWithoutServerError() throws Exception {
+		String firstEnrollment = """
+				{
+				  "student": {
+				    "studentNumber": "S1007",
+				    "fullName": "Student User",
+				    "email": "first.email@example.com",
+				    "major": "Computer Science",
+				    "yearLevel": 2
+				  },
+				  "courseId": 1,
+				  "note": "First request."
+				}
+				""";
+
+		String secondEnrollment = """
+				{
+				  "student": {
+				    "studentNumber": "S1007",
+				    "fullName": "Student User",
+				    "email": "updated.email@example.com",
+				    "major": "Computer Science",
+				    "yearLevel": 2
+				  },
+				  "courseId": 2,
+				  "note": "Second request."
+				}
+				""";
+
+		mockMvc.perform(post("/api/enrollments")
+						.with(httpBasic("user", "user123"))
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(firstEnrollment))
+				.andExpect(status().isCreated());
+
+		mockMvc.perform(post("/api/enrollments")
+						.with(httpBasic("user", "user123"))
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(secondEnrollment))
+				.andExpect(status().isCreated())
+				.andExpect(jsonPath("$.studentNumber").value("S1007"))
+				.andExpect(jsonPath("$.courseCode").value("CS220"));
+	}
+
 }
